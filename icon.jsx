@@ -1,11 +1,9 @@
-// The Godot extension's icon in the activity bar: Stellar's own Godot icon, in the bar's colours. It only shows in
-// windows whose project has a project.godot (main.mjs).
-import { Icon } from 'stellar/ui';
+// The Godot extension's icon in the activity bar: Godot's own app icon (icon.png, the same as in the extension list).
+// It only shows in windows whose project has a project.godot (main.mjs). Stellar serves the extension's own files, so
+// the logo is the file next to this one.
 
-export default function GodotIcon({ active, hover }) {
-  return (
-    <span style={{ display: 'inline-flex', color: active || hover ? 'var(--foreground)' : 'var(--muted-foreground)' }}>
-      <Icon name="Godot" size={21} />
-    </span>
-  );
+const LOGO = new URL('./icon.png', import.meta.url).href;
+
+export default function GodotIcon() {
+  return <img src={LOGO} alt="" draggable={false} style={{ width: 20, height: 20, display: 'block', borderRadius: 5 }} />;
 }

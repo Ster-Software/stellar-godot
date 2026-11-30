@@ -2,7 +2,7 @@
   "name": "godot",
   "publisher": "ster-software",
   "displayName": "Godot",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Godot-projecten: het spel of één scène starten, exporteren en openen in de Godot-editor.",
   "repository": "Ster-Software/stellar-godot",
   "icon": "icon.png",

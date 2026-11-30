@@ -23,3 +23,5 @@ Stellar Studio 1.8.20 of nieuwer en Godot 4. De extensie zoekt Godot op je PATH 
 De extensie gebruikt bestanden en processen om projectgegevens te lezen en Godot te starten. Toegangsrechten zijn informatief; extensies draaien met de rechten van Stellar.
 
 Broncode: https://github.com/Ster-Software/stellar-godot
+
+Het Godot-logo (`icon.png`) is van Andrea Calabró, onder [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

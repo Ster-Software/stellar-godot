@@ -1,13 +1,18 @@
 // The Godot extension (was Stellar's own Godot tab): a project with a project.godot gets an icon with a sidebar to
 // start the game or one scene, start it again or stop it (in one terminal, like the Run bar of VS Code's Godot
-// extension), export a preset headless, and open the project in the Godot editor. The icon shows only in windows
+// extension), export a preset headless, and open the project in the Godot editor. The game runs with Stellar's bridge
+// in it (lib/game.mjs): by default embedded, without a window, in the Spel panel (panels/game), which shows its
+// picture and passes on clicks and keys; agents use the same game through mcp.mjs. The icon shows only in windows
 // whose project is a Godot project.
-import { activityBar, commands, i18n, notify, projects, sidebar, terminal, windows } from 'stellar/extension';
-import { findGodot, isGodotProject, openEditor, projectInfo } from './lib/godot.mjs';
-import { createRuns } from './lib/runs.mjs';
-import { exportCommand, godotCommand, sceneParts } from './shared/scenes.js';
+import { activityBar, commands, i18n, notify, panels, projects, sidebar, terminal, windows } from 'stellar/extension';
+import { isGodotProject, openEditor, projectInfo } from './lib/godot.mjs';
+import { PANEL, disposeGame, godotOrFail, initGame, isRunning, liveSession, modeNow, panelState, restartGame, startGame, stopGame } from './lib/game.mjs';
+import { exportCommand } from './shared/scenes.js';
 
 const INSTALL = 'brew install --cask godot';
+const POINTER_PHASES = ['down', 'move', 'up'];
+const MAX_KEY = 32;
+const MAX_SIZE = 4096;
 
 /** The project of the window the sidebar or command is used in; an error without one. */
 function rootOf(context) {
@@ -16,12 +21,13 @@ function rootOf(context) {
   return root;
 }
 
-/** The Godot program; an error when it isn't on this computer. */
-function godotOrFail() {
-  const godot = findGodot();
-  if (!godot) throw new Error(i18n.t('godotMissing'));
-  return godot;
+/** The project a Spel panel is for (its props); an error when it isn't a Godot project. */
+async function panelRoot(root) {
+  if (typeof root !== 'string' || !root || !(await isGodotProject(root))) throw new Error(i18n.t('noProject'));
+  return root;
 }
+
+const finite = (n) => typeof n === 'number' && Number.isFinite(n);
 
 /** Shows the icon in window `window` only when project `root` is a Godot project. */
 async function followProject(window, root) {
@@ -29,31 +35,60 @@ async function followProject(window, root) {
   await activityBar.update({ visible }, { window }).catch(() => {});
 }
 
+/** The Spel panel's calls: its state, Start/Herstarten/Stoppen, and the clicks, keys and size it passes on. */
+const panelHandlers = {
+  // What went wrong in the panel, as a toast in its window (errors are toasts, as in the sidebar).
+  failed: ({ title, message }) => notify.error({ title: String(title || ''), body: String(message || '').slice(-400) }),
+  // Opened from the + menu, without a project of its own: the window's project.
+  here: async (args, ctx) => panelRoot(rootOf(ctx)),
+  state: async ({ root }) => panelState(await panelRoot(root)),
+  start: async ({ root }) => { await startGame(await panelRoot(root), { mode: 'panel' }); return true; },
+  restart: async ({ root }) => restartGame(await panelRoot(root)),
+  stop: async ({ root }) => stopGame(await panelRoot(root)),
+  pointer: async ({ root, phase, x, y }) => {
+    if (!POINTER_PHASES.includes(phase) || !finite(x) || !finite(y)) throw new Error('Ongeldige aanraking.');
+    return liveSession(await panelRoot(root)).pointer(phase, x, y);
+  },
+  // While the pointer is locked (the game captured the mouse): only how far it moved, in game pixels.
+  motion: async ({ root, dx, dy }) => {
+    if (!finite(dx) || !finite(dy)) throw new Error('Ongeldige beweging.');
+    return liveSession(await panelRoot(root)).motion(dx, dy);
+  },
+  // The frame on screen now, as a PNG data: URL (the panel puts it on the clipboard: Frame kopiëren).
+  frame: async ({ root }) => {
+    const shot = await liveSession(await panelRoot(root)).screenshot();
+    return `data:image/png;base64,${shot.png.toString('base64')}`;
+  },
+  copied: ({ text }) => notify.success(String(text || '')),
+  key: async ({ root, key, pressed, text = '' }) => {
+    if (typeof key !== 'string' || !key || key.length > MAX_KEY) throw new Error('Ongeldige toets.');
+    return liveSession(await panelRoot(root)).key(key, Boolean(pressed), String(text).slice(0, 1));
+  },
+  // The panel's box, in pixels: the embedded game takes that size (as the editor's Game tab).
+  resize: async ({ root, width, height }) => {
+    if (!finite(width) || !finite(height) || width < 16 || height < 16 || width > MAX_SIZE || height > MAX_SIZE) return false;
+    const session = liveSession(await panelRoot(root));
+    return modeNow(root) === 'panel' ? session.resize(width, height) : false;
+  },
+};
+
 export async function activate(context) {
-  const runs = createRuns(terminal);
-  const changed = () => sidebar.emit('changed', {});
-  const watched = new Set(); // game terminals whose end is followed already
+  const changed = () => {
+    sidebar.emit('changed', {});
+    panels.emit(PANEL, 'changed', {});
+  };
+  await initGame({ onChange: changed });
 
   // Hidden until a window's project turns out to be a Godot project.
   await activityBar.update({ visible: false }, { window: 'all' });
   for (const w of await windows.get()) followProject(w.id, w.project);
 
-  /** The game (`scene` empty: from its main scene) or one scene, in the project's game terminal. */
-  const start = async (root, scene = '') => {
-    if (!(await isGodotProject(root))) throw new Error(i18n.t('noProject'));
-    const name = scene ? sceneParts(scene).name : (await projectInfo(root)).name;
-    const id = await runs.start(root, godotCommand(godotOrFail(), scene), i18n.t('game', { name }));
-    if (!watched.has(id)) {
-      watched.add(id);
-      const ended = terminal.onExit(id, () => { ended.dispose(); watched.delete(id); runs.forget(id); changed(); });
-    }
-    changed();
-    return true;
-  };
+  const start = async (root, scene = '') => { await startGame(root, { scene }); return true; };
 
   context.subscriptions.push(
     projects.onOpen(({ window, project }) => followProject(window, project?.root)),
     commands.register('godot.start', (args, ctx) => start(rootOf(ctx))),
+    commands.register('godot.startInWindow', async (args, ctx) => { await startGame(rootOf(ctx), { mode: 'window' }); return true; }),
     commands.register('godot.openEditor', (args, ctx) => openEditor(rootOf(ctx), i18n.t('godotMissing'))),
     // A .tscn right-clicked in the file tree (menus.explorer): that scene, as res:// of the project it is in.
     commands.register('godot.runScene', ({ paths = [] } = {}, ctx) => {
@@ -62,11 +97,18 @@ export async function activate(context) {
       if (!file || !file.startsWith(`${root}/`)) throw new Error(i18n.t('noProject'));
       return start(root, `res://${file.slice(root.length + 1)}`);
     }),
+    panels.handle(PANEL, panelHandlers),
+    // Closing the Spel panel ends the game it showed: embedded, it has no window to go on in.
+    ...(panels.onClose ? [panels.onClose(PANEL, ({ props }) => {
+      const root = props?.root;
+      if (root && modeNow(root) === 'panel' && isRunning(root)) return stopGame(root);
+      return undefined;
+    })] : []),
     sidebar.handle({
-      info: async (args, ctx) => ({ ...(await projectInfo(rootOf(ctx))), running: runs.running(rootOf(ctx)) }),
+      info: async (args, ctx) => ({ ...(await projectInfo(rootOf(ctx))), running: isRunning(rootOf(ctx)) }),
       start: ({ scene = '' } = {}, ctx) => start(rootOf(ctx), scene),
-      restart: async (args, ctx) => { const done = await runs.restart(rootOf(ctx)); changed(); return done; },
-      stop: async (args, ctx) => { const done = await runs.stop(rootOf(ctx)); if (!done) changed(); return done; },
+      restart: (args, ctx) => restartGame(rootOf(ctx)),
+      stop: (args, ctx) => stopGame(rootOf(ctx)),
       // An export preset built without the editor, in a terminal of its own.
       export: async ({ preset }, ctx) => {
         const root = rootOf(ctx);
@@ -87,4 +129,6 @@ export async function activate(context) {
   );
 }
 
-export async function deactivate() {}
+export async function deactivate() {
+  await disposeGame();
+}

@@ -111,8 +111,8 @@ test('the game\'s terminal per project: a start takes it over, restart and stop 
   let open = true;
   let next = 1;
   const terminal = {
-    run: async (command, options) => { calls.push(['run', command, options.title, options.cwd]); return { terminal: `t${next++}` }; },
-    rerun: async (id, command, options) => { calls.push(['rerun', id, command, options.title]); return open; },
+    run: async (command, options) => { calls.push(['run', command, options.title, options.cwd]); assert.equal(options.background, true); return { terminal: `t${next++}` }; },
+    rerun: async (id, command, options) => { calls.push(['rerun', id, command, options.title]); assert.equal(options.background, true); return open; },
     stop: async (id) => { calls.push(['stop', id]); return open; },
   };
   const runs = createRuns(terminal);
@@ -155,4 +155,23 @@ test('the Godot extension: its manifest, icon, sidebar, and every text in both l
   for (const ref of JSON.stringify(manifest).matchAll(/%([\w.]+)%/g)) used.add(ref[1]);
   const has = (lang, key) => key.split('.').reduce((node, part) => node?.[part], i18n[lang]) !== undefined;
   for (const key of used) for (const lang of ['nl', 'en']) assert.ok(has(lang, key), `${lang}.${key} ontbreekt in i18n.js`);
+});
+
+test('after the extension restarted, a start takes the project\'s old game terminal over (Stellar\'s terminal.find)', async () => {
+  const { createRuns, terminalKey } = await import('../lib/runs.mjs');
+  const calls = [];
+  const terminal = {
+    run: async (command, options) => { calls.push(['run', options.key]); return { terminal: 't1' }; },
+    rerun: async (id, command) => { calls.push(['rerun', id, command]); return id === 't9'; },
+    stop: async () => true,
+    find: async (key) => { calls.push(['find', key]); return key === terminalKey('/p') ? 't9' : null; },
+  };
+  const runs = createRuns(terminal);
+  assert.equal(await runs.start('/p', 'godot --path .', 'Godot: spel'), 't9');
+  assert.equal(runs.running('/p'), true);
+  assert.equal(await runs.start('/q', 'godot --path .', 'Godot: q'), 't1');
+  assert.deepEqual(calls, [
+    ['find', 'game:/p'], ['rerun', 't9', 'godot --path .'],
+    ['find', 'game:/q'], ['run', 'game:/q'],
+  ]);
 });

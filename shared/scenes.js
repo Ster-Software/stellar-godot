@@ -53,3 +53,19 @@ export function olderGodot(engine, installed) {
   const [want, have] = [minor(engine), minor(installed)];
   return have[0] < want[0] || (have[0] === want[0] && have[1] < want[1]);
 }
+
+/**
+ * The game (or one scene) with Stellar's bridge in it (bridge/stellar_bridge.gd as the main loop, talking over the
+ * remote debugger on `port`): `embedded` runs it without a window of its own (Godot's embedded mode, as the editor's
+ * Game tab), for the extension's panel. The scene goes to the bridge, which loads it after the autoloads.
+ */
+export function bridgeCommand(godot, { bridge, port, scene = '', embedded = true }) {
+  const parts = [
+    `${program(godot || 'godot')} --path .`,
+    embedded ? '--embedded' : '',
+    `--remote-debug tcp://127.0.0.1:${Number(port)}`,
+    `--script ${quoted(bridge)}`,
+    scene ? `-- ${quoted(`--stellar-scene=${scene}`)}` : '',
+  ];
+  return parts.filter(Boolean).join(' ');
+}

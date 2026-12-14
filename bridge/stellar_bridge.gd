@@ -2,13 +2,15 @@
 #   godot --path <project> [--embedded] --remote-debug tcp://127.0.0.1:<port> --script <this file> -- --stellar-scene=res://…
 # so the project itself stays as it is. As the main loop it loads the project's autoloads (Godot does that) and its
 # main scene (or the scene asked for), then talks to the extension over Godot's own remote debugger: it sends the
-# game's picture as JPEG frames when asked, a PNG screenshot, the scene tree, and plays touches and keys into it.
+# game's picture as JPEG frames when asked, a PNG screenshot, the scene tree, what it takes (stats), and plays touches
+# and keys into it.
 # Every message to the extension is "stellar:<name>"; the extension's come in as "stellar:<name>" too.
 extends SceneTree
 
 const PREFIX := "stellar"
 const JPEG_QUALITY := 0.75
 const MAX_TREE_NODES := 600
+const SILENT_DB := -80.0
 
 var _streaming := false
 var _fps := 30
@@ -16,9 +18,12 @@ var _waiting_ack := false
 var _last_frame_ms := 0
 var _mouse_mode := -1
 var _pointer := Vector2.ZERO
+# The game's own Master volume (dB) at start: the panel's slider goes on top of it, so 100% leaves the game as it is.
+var _master_db := 0.0
 
 
 func _initialize() -> void:
+	_master_db = AudioServer.get_bus_volume_db(0)
 	var scene: String = _user_arg("scene", "")
 	if scene.is_empty():
 		scene = str(ProjectSettings.get_setting("application/run/main_scene", ""))
@@ -80,11 +85,19 @@ func _on_message(message: String, data: Array) -> bool:
 			_play_key(str(data[0]), bool(data[1]), str(data[2]) if data.size() > 2 else "")
 		"text":
 			_play_text(str(data[0]))
+		"mute":
+			# The panel's mute button: all of the game's sound (its Master bus) off or on again.
+			AudioServer.set_bus_mute(0, bool(data[0]) if data.size() > 0 else true)
+		"volume":
+			# The panel's slider, 0–1: on top of the game's own Master volume.
+			AudioServer.set_bus_volume_db(0, _master_db + maxf(linear_to_db(clampf(float(data[0]), 0.0, 1.0)), SILENT_DB))
 		"screenshot":
 			var image := _picture()
 			_send("reply", [int(data[0]), image.save_png_to_buffer(), image.get_width(), image.get_height()])
 		"tree":
 			_send("reply", [int(data[0]), JSON.stringify(_tree())])
+		"stats":
+			_send("reply", [int(data[0]), JSON.stringify(_stats())])
 		_:
 			return false
 	return true
@@ -153,6 +166,23 @@ func _play_text(text: String) -> void:
 
 # The scene tree for an agent: each node with its type, script, and where it is on the picture (a Control's rect, a
 # Node2D's position on screen), so it knows where to tap.
+# What the game takes, from Godot's own monitors (the editor's Monitors tab): frame rate, time per frame, memory
+# (static is 0 in an export template), what is in the scene and what the renderer draws.
+func _stats() -> Dictionary:
+	return {
+		"fps": Performance.get_monitor(Performance.TIME_FPS),
+		"process_ms": Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+		"physics_ms": Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+		"memory": Performance.get_monitor(Performance.MEMORY_STATIC),
+		"video_memory": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED),
+		"objects": Performance.get_monitor(Performance.OBJECT_COUNT),
+		"nodes": Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+		"orphans": Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT),
+		"draw_calls": Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		"primitives": Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+	}
+
+
 func _tree() -> Dictionary:
 	var count := [0]
 	return {

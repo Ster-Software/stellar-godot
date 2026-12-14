@@ -6,7 +6,8 @@
 // whose project is a Godot project.
 import { activityBar, commands, i18n, notify, panels, projects, sidebar, terminal, windows } from 'stellar/extension';
 import { isGodotProject, openEditor, projectInfo } from './lib/godot.mjs';
-import { PANEL, disposeGame, godotOrFail, initGame, isRunning, liveSession, modeNow, panelState, restartGame, startGame, stopGame } from './lib/game.mjs';
+import { PANEL, disposeGame, gameStats, godotOrFail, initGame, isRunning, liveSession, modeNow, panelState, restartGame, startGame, stopGame } from './lib/game.mjs';
+import { sessionFor } from './lib/session.mjs';
 import { exportCommand } from './shared/scenes.js';
 
 const INSTALL = 'brew install --cask godot';
@@ -42,6 +43,8 @@ const panelHandlers = {
   // Opened from the + menu, without a project of its own: the window's project.
   here: async (args, ctx) => panelRoot(rootOf(ctx)),
   state: async ({ root }) => panelState(await panelRoot(root)),
+  // What the game takes, for the numbers in the panel's toolbar (the sidebar's Prestaties has them all).
+  stats: async ({ root }) => gameStats(await panelRoot(root)),
   start: async ({ root }) => { await startGame(await panelRoot(root), { mode: 'panel' }); return true; },
   restart: async ({ root }) => restartGame(await panelRoot(root)),
   stop: async ({ root }) => stopGame(await panelRoot(root)),
@@ -59,6 +62,10 @@ const panelHandlers = {
     const shot = await liveSession(await panelRoot(root)).screenshot();
     return `data:image/png;base64,${shot.png.toString('base64')}`;
   },
+  // The mute button in the panel's toolbar: the game's sound off or on (kept for the next game too).
+  mute: async ({ root, muted }) => (await sessionFor(await panelRoot(root))).mute(Boolean(muted)),
+  // The volume slider that opens over the mute button: 0–1 (kept for the next game too).
+  volume: async ({ root, volume }) => (await sessionFor(await panelRoot(root))).setVolume(Number(volume)),
   copied: ({ text }) => notify.success(String(text || '')),
   key: async ({ root, key, pressed, text = '' }) => {
     if (typeof key !== 'string' || !key || key.length > MAX_KEY) throw new Error('Ongeldige toets.');
@@ -109,6 +116,8 @@ export async function activate(context) {
       start: ({ scene = '' } = {}, ctx) => start(rootOf(ctx), scene),
       restart: (args, ctx) => restartGame(rootOf(ctx)),
       stop: (args, ctx) => stopGame(rootOf(ctx)),
+      // What the running game takes (Prestaties): Godot's monitors and the process's CPU and memory; null without one.
+      stats: (args, ctx) => gameStats(rootOf(ctx)),
       // An export preset built without the editor, in a terminal of its own.
       export: async ({ preset }, ctx) => {
         const root = rootOf(ctx);

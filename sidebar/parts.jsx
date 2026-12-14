@@ -121,3 +121,40 @@ export function PluginRows({ addons }) {
     </div>
   );
 }
+
+/** Bytes as MB (or GB), one decimal below 100. */
+const megabytes = (bytes) => {
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${mb < 100 ? mb.toFixed(1) : Math.round(mb)} MB`;
+};
+const ms = (value) => `${value < 10 ? value.toFixed(1) : Math.round(value)} ms`;
+
+/**
+ * What the running game takes (main.mjs stats): the process's CPU and memory as the OS sees them, then Godot's own
+ * monitors (frame rate, time per frame, memory, what is in the scene and drawn). A part that is unknown is left out.
+ */
+export function GameStats({ stats }) {
+  const t = useT();
+  const { godot, process: usage } = stats;
+  return (
+    <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px] tabular-nums">
+      {usage && <Fact label={t('stats.cpu')}><span title={t('stats.cpuHint')}>{Math.round(usage.cpu)}%</span></Fact>}
+      {usage && <Fact label={t('stats.memory')}>{megabytes(usage.memory)}</Fact>}
+      {godot && (
+        <>
+          <Fact label={t('stats.fps')}>{Math.round(godot.fps)}</Fact>
+          <Fact label={t('stats.frame')}>{ms(godot.process_ms)}</Fact>
+          <Fact label={t('stats.physics')}>{ms(godot.physics_ms)}</Fact>
+          {godot.memory > 0 && <Fact label={t('stats.godotMemory')}>{megabytes(godot.memory)}</Fact>}
+          {godot.video_memory > 0 && <Fact label={t('stats.videoMemory')}>{megabytes(godot.video_memory)}</Fact>}
+          <Fact label={t('stats.nodes')} warn={godot.orphans > 0}>
+            {Math.round(godot.nodes)}{godot.orphans > 0 ? ` · ${t('stats.orphans', { count: Math.round(godot.orphans) })}` : ''}
+          </Fact>
+          <Fact label={t('stats.objects')}>{Math.round(godot.objects)}</Fact>
+          <Fact label={t('stats.drawCalls')}>{Math.round(godot.draw_calls)}</Fact>
+        </>
+      )}
+    </dl>
+  );
+}

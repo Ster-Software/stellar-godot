@@ -2,7 +2,7 @@
   "name": "godot",
   "publisher": "ster-software",
   "displayName": "Godot",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Godot-projecten: het spel of één scène starten in een paneel van Stellar (zonder eigen venster) of een venster, exporteren, openen in de Godot-editor, en tools voor agents.",
   "repository": "Ster-Software/stellar-godot",
   "icon": "icon.png",

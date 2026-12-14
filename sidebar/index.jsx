@@ -5,9 +5,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { useExtension, useStellar, useT } from 'stellar';
 import { Button, Icon, IconButton, Section, Sections } from 'stellar/ui';
 import { listedScenes, olderGodot, sceneParts } from '../shared/scenes.js';
-import { ProjectFacts, SceneRows, AutoloadRows, ExportRows, PluginRows } from './parts.jsx';
+import { ProjectFacts, SceneRows, AutoloadRows, ExportRows, PluginRows, GameStats } from './parts.jsx';
 
 const SEARCH_FROM = 7;
+// How often Prestaties asks the running game what it takes.
+const STATS_POLL_MS = 2000;
 const INSTALL_POLL_MS = 3000;
 const IS_MAC = /Mac/.test(navigator.platform);
 
@@ -20,6 +22,20 @@ function useInfo(extension) {
   useEffect(() => { reload(); }, [reload]);
   useEffect(() => extension.on('changed', reload), [extension, reload]);
   return { ...state, reload };
+}
+
+/** What the running game takes (main.mjs stats), asked again every STATS_POLL_MS while `running`; null until known. */
+function useStats(extension, running) {
+  const [stats, setStats] = useState(null);
+  useEffect(() => {
+    if (!running) { setStats(null); return undefined; }
+    let live = true;
+    const ask = () => extension.call('stats').then((s) => live && setStats(s), () => {});
+    ask();
+    const timer = setInterval(ask, STATS_POLL_MS);
+    return () => { live = false; clearInterval(timer); };
+  }, [extension, running]);
+  return stats;
 }
 
 /** Godot isn't on this computer: what to do, and on a Mac the button that installs it (looked for until it is there). */
@@ -93,6 +109,7 @@ export default function GodotSidebar() {
   const stellar = useStellar();
   const t = useT();
   const info = useInfo(extension);
+  const stats = useStats(extension, Boolean(info.data?.running));
   const [query, setQuery] = useState('');
 
   // A call to main.mjs; what goes wrong is a toast titled `title`.
@@ -118,6 +135,12 @@ export default function GodotSidebar() {
         <Section id="project" title={t('project')} fit>
           <ProjectFacts info={data} warning={warning} />
         </Section>
+        {/* While the game runs: what it takes, as Godot and the OS see it. */}
+        {stats && (stats.godot || stats.process) && (
+          <Section id="performance" title={t('performance')} fit>
+            <GameStats stats={stats} />
+          </Section>
+        )}
         <Section id="scenes" title={t('scenes')} count={scenes.length} flush weight={3}
           toolbar={scenes.length >= SEARCH_FROM && <ScenesToolbar query={query} onQuery={setQuery} />}>
           <SceneRows scenes={shown} mainScene={data.mainScene} any={scenes.length > 0} onRun={run} />
